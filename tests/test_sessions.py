@@ -1,3 +1,5 @@
+import pytest
+import sqlalchemy as sa
 from sqlalchemy.orm.session import Session
 
 from sqlalchemy_history import UnitOfWork, versioning_manager
@@ -61,3 +63,49 @@ class TestExternalTransactionSession(TestCase):
                 session.flush()
 
             t.rollback()
+
+
+class TestInvalidatedConnections(TestCase):
+    """SQLAlchemy invalidates a connection whose statement was interrupted (a disconnect,
+    an asyncio cancellation) and still fires the ``rollback`` event when it is rolled back."""
+
+    @pytest.fixture
+    def other_engine(self):
+        engine = sa.create_engine("sqlite://")
+        yield engine
+        engine.dispose()
+
+    def test_rollback_of_an_invalidated_connection(self, session, other_engine):
+        article = self.Article(name="Article")
+        session.add(article)
+        session.flush()
+
+        with other_engine.connect() as conn:
+            conn.begin()
+            conn.invalidate()
+            conn.rollback()
+
+        session.commit()
+        assert article.versions.count() == 1
+
+    def test_rollback_while_a_connection_with_a_unit_of_work_is_invalidated(self, session, other_engine):
+        session.add(self.Article(name="Article"))
+        session.flush()
+        session.connection().invalidate()
+
+        with other_engine.connect() as conn:
+            conn.begin()
+            conn.rollback()
+
+        session.rollback()
+
+    def test_commit_while_a_connection_with_a_unit_of_work_is_invalidated(self, session, other_engine):
+        session.add(self.Article(name="Article"))
+        session.flush()
+        session.connection().invalidate()
+
+        with Session(bind=other_engine) as other_session:
+            versioning_manager.unit_of_work(other_session)
+            other_session.commit()
+
+        session.rollback()
