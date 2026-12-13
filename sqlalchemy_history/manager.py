@@ -37,6 +37,18 @@ def tracked_operation(func):
     return wrapper
 
 
+def _shares_dbapi_connection(conn, other):
+    """Return whether two connections hold the same DBAPI connection.
+
+    Reading ``Connection.connection`` revalidates an invalidated connection: inside its
+    transaction that raises ``PendingRollbackError``, outside it checks out a new DBAPI
+    connection. An invalidated or closed connection holds none, so it shares none.
+    """
+    if conn.closed or conn.invalidated or other.closed or other.invalidated:
+        return False
+    return conn.connection is other.connection
+
+
 class VersioningManager:
     """VersioningManager delegates versioning configuration operations to builder
     classes and the actual versioning to UnitOfWork class. Manager contains
@@ -124,7 +136,7 @@ class VersioningManager:
                 return self.units_of_work[conn.engine]
             except KeyError:
                 for connection in self.units_of_work:
-                    if not connection.closed and connection.connection is conn.connection:
+                    if _shares_dbapi_connection(connection, conn):
                         return self.unit_of_work(conn.session)
                 else:
                     raise
@@ -373,7 +385,7 @@ class VersioningManager:
             del self.units_of_work[conn]
 
         for connection in dict(self.units_of_work):
-            if connection.closed or conn.connection is connection.connection:
+            if connection.closed or _shares_dbapi_connection(conn, connection):
                 uow = self.units_of_work[connection]
                 uow.reset(session)
                 del self.units_of_work[connection]
@@ -389,7 +401,7 @@ class VersioningManager:
                 del self.session_connection_map[session]
 
         for connection in dict(self.units_of_work):
-            if connection.closed or conn.connection is connection.connection:
+            if connection.closed or _shares_dbapi_connection(conn, connection):
                 uow = self.units_of_work[connection]
                 uow.reset()
                 del self.units_of_work[connection]
@@ -420,9 +432,7 @@ class VersioningManager:
         """
         if c not in self.units_of_work:
             for connection, uow in dict(self.units_of_work).items():
-                if (
-                    not connection.closed and connection.connection is c.connection
-                ):  # ConnectionFairy is the same - this is a clone
+                if _shares_dbapi_connection(connection, c):  # ConnectionFairy is the same - this is a clone
                     self.units_of_work[c] = uow
 
     def track_sql_operations(self, conn, cursor, statement, parameters, context, executemany):
