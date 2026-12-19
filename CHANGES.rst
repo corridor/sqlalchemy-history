@@ -14,6 +14,9 @@ Unreleased
 -   Fix version-table generation for parent columns that use ``sa.Identity()``.
 -   Support SQL expressions such as ``sa.case()`` in ``polymorphic_on`` mappings.
 -   Support association proxy names in ``revert(relations=[...])`` (fixes #76).
+-   Build the version models' relationships once all version models exist, so
+    configuring the mappers runs one more configuration, not one per versioned
+    model, each with every ``after_configured`` listener.
 
 2.1.6 (2026-08-26)
 ^^^^^^^^^^^^^^^^^^
