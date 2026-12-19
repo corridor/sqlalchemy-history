@@ -272,8 +272,8 @@ class ModelBuilder:
         suffix = table_name.replace("%s", "").title().replace("_", "")
         return suffix or "Version"
 
-    def __call__(self, table, tx_class):
-        """Build history model and relationships to parent model, transaction log model."""
+    def build_version_class(self, table):
+        """Build history model without its relationships."""
         # versioned attributes need to be copied for each child class,
         # otherwise each child class would share the same __versioned__
         # option dict
@@ -281,6 +281,15 @@ class ModelBuilder:
         self.model.__versioning_manager__ = self.manager
         self.version_class = self.build_model(table)
         self.manager.version_class_map[self.model] = self.version_class
+        return self.version_class
+
+    def build_version_relationships(self, tx_class):
+        """Build relationships of the history model to parent model, transaction log model."""
         self.build_parent_relationship()
         self.build_transaction_relationship(tx_class)
-        return self.version_class
+
+    def __call__(self, table, tx_class):
+        """Build history model and relationships to parent model, transaction log model."""
+        version_class = self.build_version_class(table)
+        self.build_version_relationships(tx_class)
+        return version_class

@@ -1,6 +1,8 @@
+from copy import copy
+
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.orm import MappedColumn
+from sqlalchemy.orm import MappedColumn, Mapper, configure_mappers
 
 from sqlalchemy_history.model_builder import copy_mapper_args
 from tests import TestCase
@@ -15,6 +17,34 @@ class TestVersionModelBuilder(TestCase):
 
     def test_parent_has_access_to_versioning_manager(self):
         assert self.Article.__versioning_manager__
+
+
+class TestVersionModelBuilderConfiguresVersionClassesTogether(TestCase):
+    def test_configures_mappers_once_for_all_version_classes(self, decl_base, versioning_options):
+        for index in range(5):
+            type(
+                f"Model{index}",
+                (decl_base,),
+                {
+                    "__tablename__": f"model_{index}",
+                    "__versioned__": copy(versioning_options),
+                    "id": sa.Column(sa.Integer, primary_key=True),
+                },
+            )
+        configurations = []
+
+        def count_configuration():
+            configurations.append(None)
+
+        sa.event.listen(Mapper, "after_configured", count_configuration)
+        try:
+            configure_mappers()
+        finally:
+            sa.event.remove(Mapper, "after_configured", count_configuration)
+
+        # one configuration for the models, whose listener builds their version
+        # classes, and one for all the version classes, however many there are
+        assert len(configurations) == 2
 
 
 class TestVersionModelBuilderWithCustomTableName(TestCase):

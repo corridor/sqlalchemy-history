@@ -80,6 +80,7 @@ class Builder:
 
         """
         if self.manager.pending_classes:
+            builders = []
             for cls in self.manager.pending_classes:
                 if not self.manager.option(cls, "versioning"):
                     continue
@@ -87,9 +88,16 @@ class Builder:
                 table = self.closest_matching_table(cls)
                 if table is not None:
                     builder = ModelBuilder(self.manager, cls)
-                    version_cls = builder(table, self.manager.transaction_cls)
+                    builder.build_version_class(table)
+                    builders.append(builder)
 
-                    self.manager.plugins.after_version_class_built(cls, version_cls)
+            # A relationship added to an already configured parent is initialized at once,
+            # which configures every mapper built since. Adding them once all version
+            # classes exist configures those together instead of running a mapper
+            # configuration, and every after_configured listener, per version class.
+            for builder in builders:
+                builder.build_version_relationships(self.manager.transaction_cls)
+                self.manager.plugins.after_version_class_built(builder.model, builder.version_class)
 
             self.manager.plugins.after_build_models(self.manager)
 
